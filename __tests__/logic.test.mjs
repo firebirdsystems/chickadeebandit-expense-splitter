@@ -13,6 +13,7 @@ import {
   apportionByPercent,
   computeSplitsWithCategory,
   validateCategoryPercents,
+  agreementFor,
   reimbursementStatus,
   reimbursementTerms,
   validateReimbursement,
@@ -491,6 +492,25 @@ describe('validateCategoryPercents', () => {
 });
 
 describe('reimbursementStatus', () => {
+  it('takes nothing from an agreement between two other people', () => {
+    // Deleting a request leaves its agreement, so one added again under the
+    // same id could name somebody who never agreed to anything. Their card
+    // must not say they confirmed, or show what the other two agreed.
+    const agreement = {
+      status: 'locked', requester_id: 'a', payer_id: 'b', requester_agreed: 1, payer_agreed: 1,
+      amount_cents: 5000, note: 'Trip',
+    };
+    const between = (requester_id, payer_id) => ({ status: 'pending', requester_id, payer_id, amount_cents: 900, note: 'Other' });
+    expect(agreementFor(between('a', 'b'), agreement)).toBe(agreement);
+    for (const request of [between('a', 'c'), between('c', 'b'), between('b', 'a')]) {
+      const own = agreementFor(request, agreement);
+      expect(own).toBeUndefined();
+      expect(reimbursementStatus(request, own)).toBe('pending');
+      expect(reimbursementTerms(request, own)).toEqual({ amount_cents: 900, note: 'Other', recorded: false, changed: false });
+    }
+    expect(agreementFor(between('a', 'b'), undefined)).toBeUndefined();
+  });
+
   const req = (status) => ({ id: 'r1', status });
 
   it('derives the lock from the agreement row', () => {

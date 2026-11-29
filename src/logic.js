@@ -546,9 +546,21 @@ export function validateCategoryPercents(percents) {
 // ── Reimbursement requests ──────────────────────────────────────────────────
 
 /**
+ * The agreement with a request's id, if it is between the same two people.
+ * Deleting a request leaves its agreement, so one added again under the same
+ * id could name somebody who never agreed. Nothing on that agreement is about
+ * them: not its status, its terms, or who has confirmed.
+ */
+export function agreementFor(request, agreement) {
+  return agreement && agreement.requester_id === request.requester_id
+    && agreement.payer_id === request.payer_id ? agreement : undefined;
+}
+
+/**
  * Effective status of a reimbursement request, merging the party_scoped terms
  * row with its endpoint_only agreement row. Mirrors the CASE the hub docs
- * recommend: terminal states on the request win, then the derived lock.
+ * recommend: terminal states on the request win, then the derived lock. Pass
+ * the agreement through agreementFor() first.
  */
 export function reimbursementStatus(request, agreement) {
   if (request.status === 'cancelled' || request.status === 'settled') return request.status;

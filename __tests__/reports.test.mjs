@@ -198,6 +198,17 @@ describe("the reimbursement record reports effective status and date", () => {
     expect(q).not.toMatch(/\br\.status AS status\b/);
   });
 
+  it("names the two people the agreement recorded, not whoever the request names now", () => {
+    expect(q).toContain("COALESCE(g.requester_id, r.requester_id) AS requester_id");
+    expect(q).toContain("COALESCE(g.payer_id, r.payer_id) AS payer_id");
+  });
+
+  it("uses an agreement only once both people have confirmed it", () => {
+    // Its terms are recorded at the FIRST confirmation, so without this one
+    // person's amount was printed as agreed beside the other's name.
+    expect(q).toContain("g ON g.id = r.id AND g.status = 'locked' WHERE");
+  });
+
   it("ranges and sorts on the later of the request and the lock", () => {
     const eff = /CASE WHEN g\.locked_at IS NOT NULL AND g\.locked_at > r\.updated_at THEN g\.locked_at ELSE r\.updated_at END/;
     // Both range bounds and the sort, not just the displayed column — a row

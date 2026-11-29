@@ -575,7 +575,7 @@ import {
   CATEGORIES, categoryFor,
   computeBalances, simplifyDebts, computeSplits, validateCustomSplits,
   fmtSplit, fmtDate,
-  computeSplitsWithCategory, reimbursementStatus, reimbursementTerms, validateReimbursement,
+  computeSplitsWithCategory, agreementFor, reimbursementStatus, reimbursementTerms, validateReimbursement,
   requestPaymentIds, openRequests,
   validateCategoryPercents, TOTAL_BP, searchableFields,
   SPLIT_METHODS, splitTypeLabel, validateShares, sharesError, MAX_SHARES,
@@ -896,7 +896,7 @@ async function loadData({ withRecurring = false } = {}) {
 
   const agrById = new Map(aRes.rows.map(a => [a.id, a]));
   requests = rRes.rows.map(r => {
-    const agr = agrById.get(r.id);
+    const agr = agreementFor(r, agrById.get(r.id));
     const status = reimbursementStatus(r, agr);
     const terms  = reimbursementTerms(r, agr);
     return {
