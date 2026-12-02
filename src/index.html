@@ -1260,16 +1260,15 @@ function requestCard(r) {
     // Not while the request reads differently from what was confirmed: there
     // is nothing on this card both sides could be confirming.
     if (!iAgreed && !r.terms_changed) actions.push(`<button class="btn-sm btn-primary" data-testid="confirm-btn" data-request-id="${esc(r.id)}" data-action="agreeRequest" data-request="${esc(r.id)}">Confirm</button>`);
-    // Either party may cancel, not just the requester. A pending request locks
-    // only once BOTH sides confirm, and the hub's agree endpoint has no roster
-    // awareness — so if the requester leaves the household, a payer who could
-    // only ever confirm was left with a request stuck pending forever, counted
-    // in their balance, with no way to clear it. The row policy already allows
-    // it: party_scoped rewrites UPDATE to `requester_id OR payer_id = me`.
-    actions.push(`<button class="btn-sm" data-action="cancelRequest" data-request="${esc(r.id)}">Cancel</button>`);
+    // Only the person owed closes a request: cancelling is "I withdraw it", and
+    // the manifest's status ACL refuses the payer either way. A pending request
+    // counts in no balance, so one whose requester left costs the payer nothing;
+    // a confirmed one whose requester left stays open. Accepted.
+    if (mine) actions.push(`<button class="btn-sm" data-testid="cancel-btn" data-action="cancelRequest" data-request="${esc(r.id)}">Cancel</button>`);
   }
-  if (r.status === 'locked' && IS_ADULT) {
-    actions.push(`<button class="btn-sm btn-primary" data-testid="settle-btn" data-action="settleRequest" data-request="${esc(r.id)}">Record payment</button>`);
+  // "I received it" — the payer's word that they paid closes nothing.
+  if (r.status === 'locked' && IS_ADULT && mine) {
+    actions.push(`<button class="btn-sm btn-primary" data-testid="settle-btn" data-action="settleRequest" data-request="${esc(r.id)}">Mark received</button>`);
   }
 
   return `
@@ -1285,6 +1284,8 @@ function requestCard(r) {
         <span class="badge ${badge[0]}">${esc(badge[1])}</span>
         ${r.status === 'pending'
           ? `<span class="request-hint" data-testid="request-hint" data-request-id="${esc(r.id)}">${r.terms_changed ? 'Changed since it was confirmed' : iAgreed ? 'Waiting on them' : theyAgreed ? 'They confirmed — your turn' : 'Neither side has confirmed'}</span>`
+          : r.status === 'locked' && !mine
+          ? `<span class="request-hint" data-testid="request-hint" data-request-id="${esc(r.id)}">They mark it received once paid</span>`
           : ''}
         <span class="request-actions">${actions.join('')}</span>
       </div>
@@ -1357,8 +1358,8 @@ function renderBalanceBanner() {
 /* ── Balances view ───────────────────────────────────── */
 function renderBalancesView() {
   const el = document.getElementById('view-balances');
-  // Kept apart from the shared balance: a request is paid with its own
-  // Record payment, never through Settle, so it has one way to be paid.
+  // Kept apart from the shared balance: a request is closed by its requester's
+  // Mark received, never through Settle, so it has one way to be paid.
   const owedByRequest = openRequests(requests);
   const requestsHtml = owedByRequest.length
     ? `<div class="section-label">Confirmed requests</div>${owedByRequest.map(requestDebtCard).join('')}`
@@ -3818,6 +3819,10 @@ window._agreeRequest = async function(id) {
 };
 
 window._cancelRequest = async function(id) {
+  // Only the requester is offered Cancel; the hub answers anyone else with
+  // `changed: 0`, which the lines below would misreport as already closed.
+  const r = requests.find(x => x.id === id);
+  if (!r || r.requester_id !== ME.id) return;
   if (!await hubConfirm('Cancel this request?', 'Cancel request', { noLabel: 'Keep it' })) return;
   try {
     const { changed } = await db(
@@ -3857,8 +3862,10 @@ const settlePins = new Map();
 const settling = new Set();
 window._settleRequest = async function(id) {
   const r = requests.find(x => x.id === id);
-  if (!r || r.status !== 'locked') return;
-  if (!await hubConfirm(`Record ${fmtMoney(r.amount_cents)} as paid?`, 'Record payment', { okClass: 'btn-primary' })) return;
+  // The requester alone: a payer's write is refused as a stale conflict and
+  // would read back as "already settled".
+  if (!r || r.status !== 'locked' || r.requester_id !== ME.id) return;
+  if (!await hubConfirm(`Mark ${fmtMoney(r.amount_cents)} as received?`, 'Mark received', { okClass: 'btn-primary' })) return;
   if (settling.has(id)) return;
   settling.add(id);
   try { await settleRequest(id, r); } finally { settling.delete(id); }
@@ -3915,7 +3922,7 @@ async function settleRequest(id, r) {
     recompute();
     renderAll();
   } catch (e) { console.error('render after a write failed', e); }
-  toast('Payment recorded', 'success');
+  toast('Marked as received', 'success');
   publishEvent('expense.settled', id, {
     from_id: r.payer_id, to_id: r.requester_id, amount_cents: r.amount_cents,
   });

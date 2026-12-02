@@ -108,11 +108,19 @@
         "payer_id"
       ],
       "self_column": "requester_id",
+      "delete_owner_only": true,
       "audit_writes": true,
+      "kept_in_record_mode": true,
       "column_write_acls": {
         "id": { "writable_by": [], "actions": ["update"] },
         "requester_id": { "writable_by": [], "actions": ["update"] },
-        "payer_id": { "writable_by": [], "actions": ["update"] }
+        "payer_id": { "writable_by": [], "actions": ["update"] },
+        "status": { "writable_by": ["owner"], "owner_column": "requester_id", "actions": ["update"] },
+        "updated_at": { "writable_by": ["owner"], "owner_column": "requester_id", "actions": ["update"] },
+        "amount_cents": { "writable_by": ["owner"], "owner_column": "requester_id", "actions": ["update"] },
+        "note": { "writable_by": ["owner"], "owner_column": "requester_id", "actions": ["update"] },
+        "created_at": { "writable_by": [], "actions": ["update"] },
+        "expense_id": { "writable_by": [], "actions": ["update"] }
       },
       "frozen_when": {
         "status_column": "status",

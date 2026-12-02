@@ -635,8 +635,42 @@ describe("paying a request only closes it", () => {
     const i = src.indexOf("function renderBalancesView()");
     const d = src.slice(i, src.indexOf("\n}\n", i));
     expect(d).toContain("const owedByRequest = openRequests(requests);");
-    // A confirmed request has no Settle button: its own Record payment is the one way to pay it.
+    // A confirmed request has no Settle button: its requester's Mark received is the one way to close it.
     const card = src.slice(src.indexOf("function requestDebtCard(r)"), src.indexOf("\n}\n", src.indexOf("function requestDebtCard(r)")));
     expect(card).not.toContain("openSettle");
+  });
+});
+
+// Only the person owed closes a request (the manifest's status ACL and
+// delete_owner_only refuse the payer), so the payer is offered neither button,
+// and neither handler runs for them: a refused write reads back as "already
+// settled or cancelled", which would be untrue.
+describe("only the requester closes a request", () => {
+  const src = body();
+  const fn = (start) => {
+    const i = src.indexOf(start);
+    expect(i, `${start} not found`).toBeGreaterThan(-1);
+    const end = /\n\};?\n/g;
+    end.lastIndex = i;
+    return src.slice(i, end.exec(src).index);
+  };
+
+  it("offers Cancel and Mark received to the requester alone", () => {
+    const card = fn("function requestCard(r)");
+    expect(card).toContain("if (mine) actions.push(`<button class=\"btn-sm\" data-testid=\"cancel-btn\" data-action=\"cancelRequest\"");
+    expect(card).toContain("if (r.status === 'locked' && IS_ADULT && mine) {");
+  });
+
+  it("refuses to run either handler for anyone but the requester", () => {
+    expect(fn("window._cancelRequest = async function")).toContain("if (!r || r.requester_id !== ME.id) return;");
+    expect(fn("window._settleRequest = async function")).toContain("if (!r || r.status !== 'locked' || r.requester_id !== ME.id) return;");
+  });
+
+  it("is enforced by the manifest, not only the page", () => {
+    const m = JSON.parse(readFileSync(join(__dirname, "../manifest.json"), "utf-8"));
+    const p = m.row_policies.reimbursements;
+    expect(p.delete_owner_only).toBe(true);
+    expect(p.self_column).toBe("requester_id");
+    expect(p.column_write_acls.status).toEqual({ writable_by: ["owner"], owner_column: "requester_id", actions: ["update"] });
   });
 });

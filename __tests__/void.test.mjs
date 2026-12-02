@@ -232,7 +232,9 @@ describe('manifest: recorded values are locked against UPDATE', () => {
 
   it('the ledger tables are kept in record mode, and only those', () => {
     const kept = Object.entries(manifest.row_policies).filter(([, p]) => p.kept_in_record_mode).map(([t]) => t);
-    expect(kept.sort()).toEqual(['expense_splits', 'expenses', 'settlements']);
+    // A reimbursement request is a two-party record too: in record mode its
+    // requester cannot delete it either.
+    expect(kept.sort()).toEqual(['expense_splits', 'expenses', 'reimbursements', 'settlements']);
     // Stopping a repeating expense deletes its template, and a parent can
     // clear their own payment username: neither is kept.
     expect(manifest.row_policies.recurring_expenses.kept_in_record_mode).toBeUndefined();

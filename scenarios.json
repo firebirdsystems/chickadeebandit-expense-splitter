@@ -3576,7 +3576,7 @@
         },
         {
           "action": "db",
-          "as": "payer",
+          "as": "asker",
           "sql": "UPDATE app_expense_splitter__reimbursements SET status = 'settled', updated_at = '2026-01-03T00:00:00Z' WHERE id = 'mv' AND status = 'pending'",
           "expect": {
             "status": 200
@@ -3593,6 +3593,161 @@
               {
                 "status": "settled",
                 "payer_id": "scn-payer"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "only the person owed closes or deletes a request: the payer cannot settle, cancel or delete it, before or after both confirm",
+      "members": {
+        "asker": "adult",
+        "payer": "adult"
+      },
+      "steps": [
+        {
+          "action": "seedRaw",
+          "sql": "INSERT INTO app_expense_splitter__reimbursements (id, requester_id, payer_id, amount_cents, note, status, created_at, updated_at) VALUES ('own1', ?, ?, 5000, 'Trip', 'pending', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'), ('own2', ?, ?, 7000, 'Gas', 'pending', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'), ('own3', ?, ?, 900, 'Lunch', 'pending', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+          "params": [
+            "{{asker}}",
+            "{{payer}}",
+            "{{asker}}",
+            "{{payer}}",
+            "{{asker}}",
+            "{{payer}}"
+          ]
+        },
+        {
+          "action": "seedRaw",
+          "sql": "INSERT INTO app_expense_splitter__reimbursement_agreements (id, requester_id, payer_id, requester_agreed, payer_agreed, status, locked_at, updated_at, amount_cents, note) VALUES ('own1', ?, ?, 1, 1, 'locked', '2026-01-02T00:00:00Z', '2026-01-02T00:00:00Z', 5000, 'Trip')",
+          "params": [
+            "{{asker}}",
+            "{{payer}}"
+          ]
+        },
+        {
+          "action": "db",
+          "as": "payer",
+          "sql": "UPDATE app_expense_splitter__reimbursements SET status = 'settled', updated_at = '2026-01-03T00:00:00Z' WHERE id IN ('own1', 'own2') AND status = 'pending'",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "action": "db",
+          "as": "payer",
+          "sql": "UPDATE app_expense_splitter__reimbursements SET status = 'cancelled', updated_at = '2026-01-03T00:00:00Z' WHERE id IN ('own1', 'own2')",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "action": "db",
+          "as": "payer",
+          "sql": "UPDATE app_expense_splitter__reimbursements SET updated_at = '2099-01-01T00:00:00Z' WHERE id = 'own1'",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "action": "db",
+          "as": "payer",
+          "sql": "UPDATE app_expense_splitter__reimbursements SET created_at = '2099-01-01T00:00:00Z' WHERE id = 'own1'",
+          "expect": {
+            "status": 403
+          }
+        },
+        {
+          "action": "db",
+          "as": "payer",
+          "sql": "UPDATE app_expense_splitter__reimbursements SET amount_cents = 1, note = 'changed by payer' WHERE id IN ('own1', 'own2', 'own3')",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "action": "db",
+          "as": "payer",
+          "sql": "SELECT id FROM app_expense_splitter__reimbursements WHERE amount_cents = 1 OR note = 'changed by payer'",
+          "expect": {
+            "status": 200,
+            "rowCount": 0
+          }
+        },
+        {
+          "action": "db",
+          "as": "payer",
+          "sql": "UPDATE app_expense_splitter__reimbursements SET expense_id = 'elsewhere' WHERE id = 'own1'",
+          "expect": {
+            "status": 403
+          }
+        },
+        {
+          "action": "db",
+          "as": "payer",
+          "sql": "SELECT id FROM app_expense_splitter__reimbursements WHERE id = 'own1' AND updated_at < '2099' AND created_at < '2099'",
+          "expect": {
+            "status": 200,
+            "rowCount": 1
+          }
+        },
+        {
+          "action": "db",
+          "as": "payer",
+          "sql": "DELETE FROM app_expense_splitter__reimbursements WHERE id IN ('own1', 'own2', 'own3')",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "action": "db",
+          "as": "payer",
+          "sql": "SELECT id FROM app_expense_splitter__reimbursements WHERE status = 'pending'",
+          "expect": {
+            "status": 200,
+            "rowCount": 3
+          }
+        },
+        {
+          "action": "db",
+          "as": "asker",
+          "sql": "UPDATE app_expense_splitter__reimbursements SET status = 'settled', updated_at = '2026-01-04T00:00:00Z' WHERE id = 'own1' AND status = 'pending'",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "action": "db",
+          "as": "asker",
+          "sql": "UPDATE app_expense_splitter__reimbursements SET status = 'cancelled', updated_at = '2026-01-04T00:00:00Z' WHERE id = 'own2'",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "action": "db",
+          "as": "asker",
+          "sql": "DELETE FROM app_expense_splitter__reimbursements WHERE id = 'own3'",
+          "expect": {
+            "status": 200
+          }
+        },
+        {
+          "action": "db",
+          "as": "payer",
+          "sql": "SELECT id, status FROM app_expense_splitter__reimbursements ORDER BY id",
+          "expect": {
+            "status": 200,
+            "rowCount": 2,
+            "rowsContain": [
+              {
+                "id": "own1",
+                "status": "settled"
+              },
+              {
+                "id": "own2",
+                "status": "cancelled"
               }
             ]
           }
