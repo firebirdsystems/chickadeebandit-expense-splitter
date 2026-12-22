@@ -163,14 +163,14 @@ describe("boot does not issue a read the caller is known to be refused", () => {
     // the request still went out.
     expect(loadData, "loadData's Promise.all block not found").toBeTruthy();
     expect(loadData[0]).toMatch(
-      /IS_ADULT\s*\n?\s*\?\s*db\('SELECT \* FROM app_expense_splitter__reimbursement_agreements'\)[\s\S]{0,40}?\n\s*:\s*Promise\.resolve\(\{ rows: \[\] \}\)/,
+      /IS_ADULT\s*\n?\s*\?\s*readAgreements\(\)[\s\S]{0,40}?\n\s*:\s*Promise\.resolve\(\[\]\)/,
     );
   });
 
   it("still merges the agreements it did fetch into the request list", () => {
     // The empty branch has to be the same SHAPE as the real answer, or the
     // merge below throws for every child instead of finding nothing.
-    expect(src).toMatch(/const agrById = new Map\(aRes\.rows\.map\(/);
+    expect(src).toMatch(/const agrById = new Map\(aRes\.map\(/);
   });
 });
 

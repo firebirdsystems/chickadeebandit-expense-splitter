@@ -589,7 +589,7 @@ import {
   scheduleFormError, isStaleConflict, isDuplicate, postingBatches, MAX_BATCH_STATEMENTS,
   reminderSyncStatement, postedOccurrenceKeys, earliestDueDate, sameTemplateTerms,
   isVoided, liveExpenses, voidStatement, VOID_REASON_MAX,
-  canReverse, reversalOf, reversalPairs, expenseProblem,
+  canReverse, reversalOf, reversalPairs, expenseProblem, makeRowReader,
 } from './logic.js';
 
 document.getElementById('header-glyph').innerHTML = glyph('split');
@@ -723,6 +723,10 @@ let summaryPeriod  = 'all';
 let reportViews    = [];
 
 /* ── DB helper ───────────────────────────────────────── */
+// Writes this page has had answered. A load notes the count when it starts and
+// starts over if it moved: its rows were read before that write, and putting
+// them on screen would undo it there.
+let writes = 0;
 async function db(sql, params = []) {
   if (!DB) return { rows: [] };
   const res = await fetch(DB, {
@@ -730,6 +734,7 @@ async function db(sql, params = []) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sql, params }),
   });
+  if (!/^\s*SELECT/i.test(sql)) writes++;
   const json = await res.json().catch(() => null);
   if (!res.ok || !json || typeof json !== "object" || json.error) throw Object.assign(new Error(json?.error || 'Couldn’t reach the hub. Try again.'), { status: res.ok ? undefined : res.status, code: json?.code });
   return json;
@@ -746,10 +751,40 @@ async function dbBatch(statements) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ statements }),
   });
+  writes++;
   const json = await res.json().catch(() => null);
   if (!res.ok || !json || typeof json !== "object" || json.error) throw Object.assign(new Error(json?.error || 'Couldn’t reach the hub. Try again.'), { status: res.ok ? undefined : res.status, code: json?.code });
   return json;
 }
+
+// The tables that only ever grow. A ledger past what one read may return
+// is read in pages, whole: a balance worked out from part of it is a wrong
+// balance. Paged rows come in id order, so they are put back in the page's.
+const newestFirst = (...cols) => (a, b) => {
+  for (const c of cols) if (a[c] !== b[c]) return (a[c] ?? '') < (b[c] ?? '') ? 1 : -1;
+  return 0;
+};
+const readExpenses = makeRowReader(
+  async () => (await db('SELECT * FROM app_expense_splitter__expenses ORDER BY date DESC, created_at DESC')).rows,
+  async (after, limit) => (await db('SELECT * FROM app_expense_splitter__expenses WHERE id > ? ORDER BY id LIMIT ?', [after, limit])).rows,
+);
+const readSplits = makeRowReader(
+  async () => (await db('SELECT * FROM app_expense_splitter__expense_splits')).rows,
+  async (after, limit) => (await db('SELECT * FROM app_expense_splitter__expense_splits WHERE id > ? ORDER BY id LIMIT ?', [after, limit])).rows,
+);
+const readSettlements = makeRowReader(
+  async () => (await db('SELECT * FROM app_expense_splitter__settlements ORDER BY settled_at DESC')).rows,
+  async (after, limit) => (await db('SELECT * FROM app_expense_splitter__settlements WHERE id > ? ORDER BY id LIMIT ?', [after, limit])).rows,
+);
+
+const readRequests = makeRowReader(
+  async () => (await db('SELECT * FROM app_expense_splitter__reimbursements ORDER BY created_at DESC')).rows,
+  async (after, limit) => (await db('SELECT * FROM app_expense_splitter__reimbursements WHERE id > ? ORDER BY id LIMIT ?', [after, limit])).rows,
+);
+const readAgreements = makeRowReader(
+  async () => (await db('SELECT * FROM app_expense_splitter__reimbursement_agreements')).rows,
+  async (after, limit) => (await db('SELECT * FROM app_expense_splitter__reimbursement_agreements WHERE id > ? ORDER BY id LIMIT ?', [after, limit])).rows,
+);
 
 const RECURRING_SQL = 'SELECT * FROM app_expense_splitter__recurring_expenses ORDER BY created_at';
 
@@ -852,15 +887,16 @@ async function loadData({ withRecurring = false } = {}) {
   // The two "unread" flags are collected here and assigned with the rows, only
   // when the whole load succeeds: a side read that fails AFTER a required read
   // has already rejected the load must not flag data that is still on screen.
+  const startedAt = writes;
   let noReq = false, noHandles = false, noRecurring = false;
-  const noRequests = () => { noReq = true; return { rows: [] }; };
+  const noRequests = () => { noReq = true; return []; };
   const [eRes, sRes, pRes, cRes, rRes, aRes, hRes, tRes] = await Promise.all([
-    db('SELECT * FROM app_expense_splitter__expenses    ORDER BY date DESC, created_at DESC'),
-    db('SELECT * FROM app_expense_splitter__expense_splits'),
-    db('SELECT * FROM app_expense_splitter__settlements ORDER BY settled_at DESC'),
+    readExpenses(),
+    readSplits(),
+    readSettlements(),
     // The saved default splits: a failed read is a failed load, never "none saved".
     db('SELECT * FROM app_expense_splitter__category_splits'),
-    db('SELECT * FROM app_expense_splitter__reimbursements ORDER BY created_at DESC').catch(noRequests),
+    readRequests().catch(noRequests),
     // NOT issued at all for a non-adult. The table is endpoint_only with
     // read:"adult", so a child's request is refused — and while the .catch
     // below would swallow the rejection, the BROWSER still records the failed
@@ -869,8 +905,8 @@ async function loadData({ withRecurring = false } = {}) {
     // failure in the e2e error collector, for a read whose answer is known to
     // be "none of them" before it is sent.
     IS_ADULT
-      ? db('SELECT * FROM app_expense_splitter__reimbursement_agreements').catch(noRequests)
-      : Promise.resolve({ rows: [] }),
+      ? readAgreements().catch(noRequests)
+      : Promise.resolve([]),
     db('SELECT * FROM app_expense_splitter__payment_handles').catch(() => { noHandles = true; return { rows: [] }; }),
     // A side read like the handles: a failure says so on the Expenses tab and
     // stops this page posting anything, rather than reading as "none set up".
@@ -878,6 +914,7 @@ async function loadData({ withRecurring = false } = {}) {
       ? db(RECURRING_SQL).catch(() => { noRecurring = true; return { rows: [] }; })
       : Promise.resolve(null),
   ]);
+  if (writes !== startedAt) return loadData({ withRecurring });
   requestsFailed = noReq;
   handlesFailed  = noHandles;
   if (tRes) {
@@ -887,15 +924,15 @@ async function loadData({ withRecurring = false } = {}) {
     if (!noRecurring) recurring = tRes.rows;
     recurringPending = false;
   }
-  expenses       = eRes.rows;
-  splits         = sRes.rows;
-  settlements    = pRes.rows;
+  expenses       = eRes.sort(newestFirst('date', 'created_at'));
+  splits         = sRes;
+  settlements    = pRes.sort(newestFirst('settled_at'));
   categorySplits = cRes.rows;
   paymentHandles = hRes.rows;
   handles        = handleMap(paymentHandles);
 
-  const agrById = new Map(aRes.rows.map(a => [a.id, a]));
-  requests = rRes.rows.map(r => {
+  const agrById = new Map(aRes.map(a => [a.id, a]));
+  requests = rRes.sort(newestFirst('created_at')).map(r => {
     const agr = agreementFor(r, agrById.get(r.id));
     const status = reimbursementStatus(r, agr);
     const terms  = reimbursementTerms(r, agr);
@@ -1322,6 +1359,7 @@ async function agreeOnServer(id, agreed, terms) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ table: 'reimbursement_agreements', id, agreed, ...(terms ? { expected_snapshot: terms } : {}) }),
   });
+  writes++;
   if (!res.ok) {
     const err = new Error((await res.json().catch(() => ({}))).error || 'Could not record your confirmation');
     err.status = res.status;
@@ -2377,14 +2415,15 @@ window._submitExpense = async function() {
   }
   closeModalIfCurrent(origin);
   const { id: expId, now } = saved;
-  if (!expenses.some(x => x.id === expId)) {
-    expenses = [{
-      id: expId, paid_by: paidBy, amount_cents: amountCents,
-      description, category, date, split_type: splitSource, created_at: now,
-      receipt_file_id: receiptFileId,
-    }, ...expenses];
-    splits = [...splits, ...newSplits];
-  }
+  // In place of whatever a load may have read of it meanwhile, which can be the
+  // expense without its splits: the tables are read side by side.
+  expenses = [{
+    ...expenses.find(x => x.id === expId),   // a removal, if someone has already removed it
+    id: expId, paid_by: paidBy, amount_cents: amountCents,
+    description, category, date, split_type: splitSource, created_at: now,
+    receipt_file_id: receiptFileId,
+  }, ...expenses.filter(x => x.id !== expId)];
+  splits = [...splits.filter(s => s.expense_id !== expId), ...newSplits];
   recompute();
   renderAll();
   logActivity('finance_transaction_added', `${ME.name} added "${description}"`, {
@@ -3766,7 +3805,7 @@ window._submitRequest = async function() {
     }
     await reread();
     recompute();
-    closeModal();
+    closeModalIfCurrent(origin);
     renderAll();
     if (confirmed) toast('Request sent', 'success');
     else toast('Request sent, but your confirmation wasn’t recorded — press Confirm on it.', 'error');

@@ -2195,6 +2195,119 @@
           "text": "Reversed"
         }
       ]
+    },
+    {
+      "name": "a ledger with more splits than one read returns still opens, with the whole of it in the balance",
+      "expectsOversizedRead": true,
+      "members": {
+        "payer": "adult",
+        "other": "adult"
+      },
+      "steps": [
+        {
+          "action": "seedRaw",
+          "sql": "INSERT INTO app_expense_splitter__expenses (id, paid_by, amount_cents, description, category, date, split_type, created_at) SELECT 'ui-e-' || a.value || '-' || b.value, ?, 1000, 'Lunch', 'food', '2026-09-04', 'equal', '2026-09-04T10:00:00Z' FROM json_each(?) AS a, json_each(?) AS b",
+          "params": ["{{payer}}", "[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51]", "[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49]"]
+        },
+        {
+          "action": "seedRaw",
+          "sql": "INSERT INTO app_expense_splitter__expense_splits (id, expense_id, member_id, amount_cents) SELECT 'ui-sp-' || a.value || '-' || b.value, 'ui-e-' || a.value || '-' || b.value, ?, 500 FROM json_each(?) AS a, json_each(?) AS b",
+          "params": ["{{payer}}", "[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51]", "[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49]"]
+        },
+        {
+          "action": "seedRaw",
+          "sql": "INSERT INTO app_expense_splitter__expense_splits (id, expense_id, member_id, amount_cents) SELECT 'ui-so-' || a.value || '-' || b.value, 'ui-e-' || a.value || '-' || b.value, ?, 500 FROM json_each(?) AS a, json_each(?) AS b",
+          "params": ["{{other}}", "[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51]", "[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49]"]
+        },
+        {
+          "action": "open",
+          "as": "other"
+        },
+        {
+          "action": "expectText",
+          "as": "other",
+          "selector": "#balance-banner",
+          "text": "You owe"
+        },
+        {
+          "action": "expectText",
+          "as": "other",
+          "selector": "#balance-banner",
+          "text": "$13,000"
+        }
+      ]
+    },
+    {
+      "name": "requests and their confirmations past what one read returns still show, each with its own state",
+      "expectsOversizedRead": true,
+      "members": {
+        "asker": "adult",
+        "payer": "adult"
+      },
+      "steps": [
+        {
+          "action": "seedRaw",
+          "sql": "INSERT INTO app_expense_splitter__reimbursements (id, requester_id, payer_id, amount_cents, note, status, created_at, updated_at) SELECT 'ui-r-' || a.value || '-' || b.value, ?, ?, 1000, replace(hex(zeroblob(8000)), '00', 'word '), 'pending', '2026-09-04T10:00:00.000Z', '2026-09-04T10:00:00.000Z' FROM json_each(?) AS a, json_each(?) AS b",
+          "params": [
+            "{{asker}}",
+            "{{payer}}",
+            "[0,1,2,3,4,5,6,7]",
+            "[0,1,2,3,4,5,6,7]"
+          ]
+        },
+        {
+          "action": "seedRaw",
+          "sql": "INSERT INTO app_expense_splitter__reimbursement_agreements (id, requester_id, payer_id, requester_agreed, payer_agreed, amount_cents, note, status, locked_at, updated_at) SELECT 'ui-r-' || a.value || '-' || b.value, ?, ?, 1, 1, 1000, replace(hex(zeroblob(8000)), '00', 'word '), 'locked', '2026-09-04T10:00:00.000Z', '2026-09-04T10:00:00.000Z' FROM json_each(?) AS a, json_each(?) AS b",
+          "params": [
+            "{{asker}}",
+            "{{payer}}",
+            "[0,1,2,3,4,5,6,7]",
+            "[0,1,2,3,4,5,6,7]"
+          ]
+        },
+        {
+          "action": "seedRaw",
+          "sql": "INSERT INTO app_expense_splitter__reimbursements (id, requester_id, payer_id, amount_cents, note, status, created_at, updated_at) VALUES ('zz-small', ?, ?, 4500, 'Half the dentist', 'pending', '2026-09-05T10:00:00.000Z', '2026-09-05T10:00:00.000Z')",
+          "params": [
+            "{{asker}}",
+            "{{payer}}"
+          ]
+        },
+        {
+          "action": "seedRaw",
+          "sql": "INSERT INTO app_expense_splitter__reimbursement_agreements (id, requester_id, payer_id, requester_agreed, payer_agreed, amount_cents, note, status, locked_at, updated_at) VALUES ('zz-small', ?, ?, 1, 0, 4500, 'Half the dentist', 'pending', NULL, '2026-09-05T10:00:00.000Z')",
+          "params": [
+            "{{asker}}",
+            "{{payer}}"
+          ]
+        },
+        {
+          "action": "open",
+          "as": "payer"
+        },
+        {
+          "action": "click",
+          "as": "payer",
+          "selector": "#tab-requests"
+        },
+        {
+          "action": "expectText",
+          "as": "payer",
+          "selector": "[data-testid=\"request-card\"][data-request-id=\"zz-small\"]",
+          "text": "$45"
+        },
+        {
+          "action": "expectVisible",
+          "as": "payer",
+          "selector": "[data-testid=\"request-card\"][data-request-id=\"zz-small\"] [data-action=\"agreeRequest\"]"
+        },
+        {
+          "action": "expectText",
+          "as": "payer",
+          "selector": "[data-testid=\"request-hint\"][data-request-id=\"ui-r-7-7\"]",
+          "text": "They mark it received once paid"
+        }
+      ]
     }
   ]
 }
